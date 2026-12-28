@@ -1,0 +1,202 @@
+# 更新日志（CHANGELOG）
+
+本日志记录「立创 EDA 工程级绘板 Skill（`lceda-layout-skill`）」的持续工程迭代、实测归档与缺陷修复，所有里程碑均对应真实 Git Commit 与 Pull Request。
+
+## 未发布
+
+- **新增 HotRod QFN 细长功率条未分段钢网 CAM 拦截、可见 GUI 打开与同料号 BOM 拆行体检**：
+  - `tools/gerber_gate.py`（`--strict-dfm`）：新增对 TI HotRod QFN 细长功率条焊盘（`U*`、`≥8` 脚、长边 `≥2.5 mm`、窄边 `0.15~0.65 mm`、长宽比 `≥5.5`）的分段开窗校验，当开窗率 `>90%` 且单块连续跨度 `>85%` 长边时报 `hotrod_bar_unsegmented_paste` 并阻断，兼容 Shapely 多边形与纯标准库包围盒双引擎。
+  - `tools/cli_bridge.py`：新增 `--open-gui <工程.eprj3>`（显式传 `--no-headless` 打开桌面可见窗口并自动展开原理图、PCB 与 2D/3D 预览标签页，保留窗口不销毁），并在 `build_repour_and_drc_js` 轮询中加入 `p.uuid` 就绪屏障。
+  - `skills/lceda-sch-rules/scripts/check_sch_rules.py`：新增 `SCH-LB-11` 同页与跨页 BOM 隐藏 `Value` 一致性机检，拦截相同 `Supplier Part` / `Manufacturer Part` 写入不同 `Value` 导致的 BOM 拆行；补充 `SHT4x` 等禁焊中心衬底删减时的 `SYMBOL ↔ FOOTPRINT` 引脚数同步规范（防 `PIN2PAD` ERC）。
+  - 规范沉淀（`references/ei_dfm_mech.md`、`references/analog_sensor_audio.md`、`references/cli_workflow.md`、`references/stackup_power.md`）：补充 EasyEDA Pro `4.1.x` `-3937.008` mil（`-100 mm`）硬关闭焊盘钢网阈值、立创弹簧顶针库封装双叠 `num="1"`（SMD+THT）拆雷、`DNP` 贴片坐标（`.csv`/`.xlsx`）二次剔除、窄间距（`<2.54 mm`）核心板背面触点用 `≤Ø1.50 mm` 无凸缘直筒顶针 `0.000 mm` 水平正对、异形连接器 `NPTH.DRL` 防呆柱极性核对、物理叠层对称性校验及 `4.1.140` 强制 ECO / DRC 规则嵌套 / 离线折线化简 `seg_blocked_exact` 防越障守卫。
+- 新增 [Case 5 · 平衡车主控板 P4E](cases/case5_bal_car_ctrl_p4e/)，收录嘉立创 PCB 与正反面正交视图、安装尺寸、接口针序、GPIO、碎铜对照和检查结果。保留 CN1 与 U4 的严格 DRC 间距报错。未公开工程源文件或生产包。
+- 发布 [Case 2 · AI HEAD R7](cases/case2_buck_mcu_4layer/) 的可编辑工程、嘉立创 PCB 和正反面正交视图、画板任务书、接口与器件清单。增加主控板对位、布线评分和公开包完整性测试，保留 v1.1 历史档案。
+- 将 Case 1（`FOC_LL v1.0` / Board1）首页右图改为同比例（`4:3`、`480×360`、`12fps`、`851 KB`）双轮无刷电机台架联调动态 WebP，并将上位机实时监控与 2 段手持拨轮交互动态 WebP 收纳进折叠区（托管于 `media` 孤儿分支并固定提交哈希）。
+- 增加 RT-32 贴片焊盘出线和 RT-21 未拆段分支检查。`audit.json` 给出复核位置，保留既有评分模型。
+- 补充双层板地铜、通道排布、装配与丝印检查。原理图按指定图幅和页数分组，增加整页可读性和改图前后网络核对。
+- 修复可见临时质检窗口在会话结束后残留的问题，清理失败会返回失败状态。新增 8 项回归测试。
+- **修复 `.epcb2` 追加式日志（WAL）解析与非铜层污染（`tools/epru_reader.py`、`tools/route_score.py`）**：
+  - 按 `(type, id)` 与递增 `(ticket, seq)` 折叠 `.epcb2` 与内嵌 `FOOTPRINT` 记录，剔除 `HEADER||null|` 删除墓碑与历史覆盖记录（解决多次改板后器件、过孔、线段翻倍及 `gerber_gate.py` 误报不一致问题）。
+  - 将铜层走线（`layerId ∈ {1, 2, 15..46}`）与丝印/装配/板框图形线（`graphic_lines`）严格分离，板框合并全部存活 `layerId=11` `POLY`/`LINE` 包围盒。
+- **新增 CAM 级 DFM 检查与 `--strict-dfm` 闸门（`tools/gerber_gate.py`、`tools/route_score.py`、`rules/lceda-rules.yaml`）**：
+  - `gerber_gate.py` 新增 RS-274X（含 EasyEDA `RoundRect` 宏与 `G02/G03` 圆弧插值）及 Excellon 孔位坐标解析（自动扣除合并 `PTH_Through.DRL` 中的过孔重叠孔位），核验通孔/弹簧顶针误开钢网（`tht_paste_hits`）、`≥2.0 mm²` IC 散热焊盘 `>80%` 整块开钢网（`ep_solid_paste_warnings`）、非塞孔过孔钻孔落入阻焊窗（`via_drill_in_solder_mask`）及文字丝印压阻焊开窗（`text_on_solder_mask_hits`）。
+  - `route_score.py` 激活 `DFM-02`（丝印字高/线宽与 `L4` 底层丝印 `mirror=true` 双重镜像反字检测）与 `DFM-03`（邻近过孔钻孔侵入贴片焊盘阻焊开窗检测）。
+- **加固官方无头 CLI 严格 DRC 与原理图体检（`tools/cli_bridge.py`、`skills/lceda-sch-rules/scripts/check_sch_rules.py`）**：
+  - `cli_bridge.py` 增加 `dmt_Project.waitForReady`、`waitForDocumentReady`、`activateDocument`、飞线重算 `getRatlines()==0` 与 `pcb_Drc.check(true, true, true)` 闭环，并补充 `C:\Program Files\lceda-pro\lceda-pro.EXE` 默认路径探测。
+  - `check_sch_rules.py` 支持识别原生导线 `NET` 标签上的电源网线色/线宽（`SCH-WR-01`）与命名（`SCH-LB-07`），排除左下角多行设计说明块的模块标题误报。
+- **规范补充（`SKILL.md`、`references/ei_dfm_mech.md`、`references/cli_workflow.md`）**：明确以当前 EDA 工程内器件数据为权威源并交叉核验 `%PDF-` 魔数原厂手册，补充 3D 线缆插头插拔走廊、通孔顶针 0 钢网、EP `2×2` 田字格 `50%~70%` 钢网分窗及 `L4` `mirror=false` 丝印规范。
+- 补充 `FOC_LL v1.0`（Case 1 / Board1）实板上电特写与双轮无刷电机台架联调实拍图（`docs/images/case1_foc_hw_bench.jpg`、`docs/images/case1_foc_hw_dual_motor.jpg`），并明确标注仅对应原板而非 Board2。
+- 修复 Gerber 一致性 CLI 在发现不一致时仍返回成功的问题；保留 JSON 报告，失败返回非零。
+- 修正 macOS/Linux 安装到 Codex 和当前项目的命令示例。
+- 区分历史实测与公开可复现案例，纠正 A6 验收结论。
+- lceda-sch-rules：按引脚间距选型网络对象（10 单位排针/密脚用原生导线网络标签，宽间距跨页才用 NetPort）；`check_sch_rules.py` 不再对原生导线 `NET` 标注报 SCH-NF-02 警告，并补回归测试；补充标题栏 `showValue` 页外重复、`checkComponentOverlaps` 不覆盖符号本体与脚本假绿的验收边界，以及旋转/自动排布/克隆/原生 API 实测约束。
+- 布局主流程：硬门禁与评分观察项/物理受阻项分开报告（`deviations` 记录坐标与阻断实测，不把非零残余写成“全套清零”）；补充写后 `save → doc reload` 读回、先信号后铺 GND 顺序、堆叠件落座高度与 EP 热路量化（热路估算不替代实测，放行前按最高环温/功耗留证）；AP-03/WR-05 选型口径与 SCH-NF-02/07 对齐。
+
+## [v0.6.0] - 2026-12-16
+
+### 社区贡献与质检增强
+- 感谢 [Wyy3119](https://github.com/Wyy3119) 的 [PR #34](https://github.com/staystrongluo-eng/lceda-layout-skill/pull/34)，经维护者加固及贡献者复核，通过 [PR #35](https://github.com/staystrongluo-eng/lceda-layout-skill/pull/35) 合并。
+- 新版原生工程解析、焊盘坐标展开、铺铜/禁布区解析；多 PCB 候选拒绝自动选择，复杂铺铜提示复核。
+- 激活 DFM-01、RT-34、PW-10、RT-23 四项机检；盘中孔工艺例外须显式确认，新增评分模型版本标记，不与旧版分数直接比较。
+- 新增交互式 HTML 审板报告与实验性清线工具（默认只读，写入仅限独立新副本，须重新覆铜和严格 DRC）。增强 Gerber 位号判重，CLI 失败返回非零退出码。
+- 已通过 41 项单元测试和合并后 CI；Board2 副本重建 29 区覆铜并通过原生严格 DRC。未验证所有板卡的实板电气性能，见 [审查说明](docs/pr34_review.md)。
+- 在 README 增加 [MIT CSAIL CDFG 公开研究综述 I58](https://mit-cdfg.github.io/Survey-AI-for-3D-modeling-Robotics/#:~:text=Six-layer%20motor-driver%20board%20revised) 案例引用；Rank 1 · Code 是证据类别，不是获奖、认证或背书。
+
+## 2026-12-14 · 新增独立原理图画图规范 Skill（`lceda-sch-rules`）
+
+- 新增独立原理图画图规范 Skill [`skills/lceda-sch-rules/SKILL.md`](skills/lceda-sch-rules/SKILL.md) 与自动化 `.esch2` 体检脚本 [`skills/lceda-sch-rules/scripts/check_sch_rules.py`](skills/lceda-sch-rules/scripts/check_sch_rules.py)：
+  - 全部规则采用独立 `SCH-*` 命名空间（`SCH-SH/BX/PL/WR/NF/LB/AP`），覆盖 A4 图幅与标题栏禁布区、虚线圆角模块分区框与编号标题、5/10 栅格与流向/节距、电源红粗线语义着色与 100% 正交布线、0 贴脚符号化网络端口与分域地、精简属性可见性与位号/网络命名、以及 7 条实测反例拦截项；与现有 PCB 规则、工具链及目录完全解耦零冲突。
+  - 在根 `SKILL.md` §0 按需路由表与 `README.md` 首页文件地图挂载直达入口，支持通过 `npx skills add staystrongluo-eng/lceda-layout-skill --skill lceda-sch-rules` 单独安装。
+  - 新增自动化单元测试 [`tests/test_sch_rules.py`](tests/test_sch_rules.py)，纳入 CI 回归验证。
+
+## 2026-12-12 · 布线案例归档
+
+- 新增 [Case 4 · FOC_LL Board2](cases/case4_foc_board2/)，收录嘉立创可编辑工程、预览、严格 DRC 摘要、走线评分及 Gerber 一致性报告。按项目维护者署名，本次重布线由 GPT-6.3 Astra 完成。
+- 保留原 Case 1 的设计署名和基线数据。Board2 采用 v0.5.4 工具链复核。
+
+## [v0.5.4] - 2026-12-11
+
+### 新增与工程完善
+- **新增嘉立创（JLCPCB）经济工艺与打样防加价速查表（`references/ei_dfm_mech.md` §5，PR #31）**：明确 2 层板（`≥5 mil`、过孔 `≥0.3/0.6 mm`）与 4/6 层板（`≥3.5~4 mil`、6 层+免费树脂塞孔盘中孔）经济安全区、最小丝印（`0.15 mm` 线宽 / `1.0 mm` 字高）、密脚阻焊桥与板边内缩规范，帮 AI 从源头避开打样加价与返工陷阱。
+- **强化 Phase 0 网表与封装防呆核查（`SKILL.md` §1，PR #31）**：在布局前增加单脚悬空网络（Single-Pin Net）、SOT-23/MOS/极性器件引脚序与 1 脚封装核对、I2C 上拉及 MCU 复位/BOOT 引脚防呆检查。
+- **新增独立审板模式（Review Mode，只读不改图）（`SKILL.md` §3，PR #31）**：支持“审板 / 查错 / 体检 PCB”只读审计流程，串联 `epru_reader.py` + `route_score.py` + `cli_bridge.py --drc` 与对应专项模块，按 **P0 必改致命项 / P1 工艺与 EMI 风险 / P2 走线美观优化** 分级输出带坐标与位号的整改清单。
+- **同步 `CHANGELOG.md` 全量版本记录**：补齐 `v0.5.2` ~ `v0.5.4` 迭代记录并与 `README.md` 版本范围对齐。
+
+## [v0.5.3] - 2026-12-11
+
+### 全品类硬件规范扩展
+- **新增 5 大硬件品类按需规范模块（PR #30）**：在 `references/` 下补齐多领域量产级布局布线规范（总计 9 个按需模块），并全部接入 `SKILL.md` §0 路由表与 `README.md` 首页文件地图：
+  - `references/motor_bms.md`：电机驱动（FOC/电调/逆变）三相半桥对称、高频母线吸收、驱动与相线隔离、开尔文相电流采样，以及多串 BMS 电芯均衡热隔离与背靠背 MOS 均流。
+  - `references/high_speed_digital.md`：DDR/MIPI/HDMI/千兆网/USB3 阻抗匹配、禁跨参考层分割、3W 蛇形等长绕线、AC 耦合电容挖空与低 Stub。
+  - `references/rf_wireless.md`：Wi-Fi/BLE/LoRa/4G/5G/GPS 50 Ω 共面波导与地孔围栏、π 型匹配与天线全层净空、屏蔽罩接地、蜂窝 PA 突发大电流储能。
+  - `references/analog_sensor_audio.md`：高精度 24-bit ADC/传感器模数分区与正下方单点汇地、保护环、防热电动势对称、独立 VREF、I2S 时钟包地与 D 类功放滤波。
+  - `references/industrial_auto.md`：工业总线与车载强抗扰（RS485/CAN-FD/PoE/抛负载）GDT→退耦→TVS 三级防护、隔离器全层净空、PE 机壳地单点泄放与 120 Ω 差分。
+
+## [v0.5.2] - 2026-12-11
+
+### 新增与首页展示优化
+- **新增电源板多拓扑专项规范模块（`references/power_topologies.md`，PR #27）**：覆盖通用开关电源热回路与 `SW` 收敛、`FB` 反馈与电感净空、大电流防颈缩与热寿命、AC-DC/>60V 安规隔离与爬电、反激 RCD/Y 电容/辅助绕组、LLC 谐振与 SR 独立开尔文检测、PFC/SiC/GaN 并联对称及 EMI 单向流，并接入 `SKILL.md` §0 路由表。
+- **优化首页 Skill 架构说明与模块直达入口（`README.md`，PR #28 & #29）**：补充「渐进式按需加载」机制说明，并将 `references/` 下各专项模块独立成行清晰展示。
+
+## [v0.5.1] - 2026-12-11
+
+### 新增与体验优化
+- **首页首屏置顶「Skill 核心位置与一键添加」入口（`README.md`，PR #26）**：
+  - 在 `README.md` 顶部直观列出 `SKILL.md`、`references/`、`rules/` 与 `tools/` 直达链接，打开仓库第一屏即可定位 Skill 入口。
+  - 新增 3 种一键添加方式：`npx skills add staystrongluo-eng/lceda-layout-skill`（跨宿主通用）、Windows PowerShell 一键安装脚本 [`scripts/install.ps1`](scripts/install.ps1) 与 macOS/Linux 一键安装脚本 [`scripts/install.sh`](scripts/install.sh)（支持 `claude` / `codex` / `local` 目标切换及自动 `git pull` 更新）。
+  - 同步更新 `README.md` 实战提示词，对齐 `v0.5.0` 的 Phase 0–4 门禁、地铺铜禁重复拉线、禁割断铺铜与换层过孔净距预检。
+
+## [v0.5.0] - 2026-12-11
+
+### 架构重构（省 Token 渐进式加载，规则 100% 保留）
+- **归档单文件快照分支**：重构前已将 `v0.4.8` 完整单文件版本永久归档至 `archive/v0.4.8-monolith` 分支，便于随时对比与回滚。
+- **渐进式披露重构（PR #25）**：消除 `SKILL.md` 内部跨章节重复表述，将主文件精简为高密度核心路由（约 55 行，常驻 Token 降低约 65%+），并将专项细则按场景拆分至 3 个按需加载模块（零规则删减）：
+  - `references/stackup_power.md`：4/6 层叠层、三地单点接地、大电流开窗、DC-DC 必铺铜、1 oz 线宽与阵列过孔量化基线。
+  - `references/ei_dfm_mech.md`：开尔文四线采样、ESD/TVS 串联顺序、射频天线/功率电感禁布、退耦 `Via → Cap → Pin`、DFM/DFA、机械板边/热隔离/DFT 与 4 类高频模块速查表。
+  - `references/cli_workflow.md`：P1–P4 原生质检流水线与 `lceda-pro` CLI 5 项实测陷阱。
+
+## [v0.4.8] - 2026-12-11
+
+### 新增与细化
+- **新增换层过孔尺寸包络与事前间距预检铁律（`SKILL.md` §0 / §3.3 / §3.7，PR #24）**：明确最优路径规划换层时不得将过孔视为无尺寸几何点，必须按实际物理外径（如 `0.3/0.6 mm`、`0.4/0.8 mm`）+ 板厂安全净距（铜皮 `≥0.15~0.20 mm`、异网孔壁 `≥0.254 mm`）预先校验与相邻过孔、导线、焊盘及铜皮的碰撞；空间不足时在规划阶段直接错位、交错排列或另选换层点，避免盲目落孔导入画板软件后触发 DRC 反复返工。
+
+## [v0.4.7] - 2026-12-11
+
+### 新增与细化
+- **禁止导线割断已有铺铜，优先另寻他路（`SKILL.md` §0 / §3.3 / §3.7，PR #23）**：明确布线若会将原有地/电源铜皮拦腰隔断、切出死铜孤岛或挤成极窄细颈，必须优先改道绕行、微调器件或短距换层（伴随回流地孔）另寻他路，同步纳入 §0 置顶红线与 Phase 3 Gate 核对项。
+
+## [v0.4.6] - 2026-12-11
+
+### 新增与强化
+- **新增最高优先级「§0 AI 强制执行纪律与阶段回执模板」（`SKILL.md` §0，PR #22）**：
+  - 锁死 `Phase 0 → 1 → 2 → 3 → 4` 分阶段暂停确认机制，禁止 AI 跨阶段自动画线或跳过手册核对。
+  - 明确禁止口头宣称“已完成/0 DRC”，要求贴出 `route_score.py` 与 `cli_bridge.py --drc` 真实工具输出字段。
+  - 在文件最顶部置顶 5 条「触发-动作」核心红线速查与标准阶段回执模板，对抗长上下文注意力衰减。
+
+## [v0.4.5] - 2026-12-11
+
+### 新增与细化
+- **禁止对地铺铜已连通的相邻节点重复拉线（`SKILL.md` §3.3 与 §3.4，PR #21）**：明确凡同层地铺铜或经就近地孔通过内层地平面已能直接连通的相邻地焊盘/节点，严禁再额外拉地线做重复串连，避免冗余走线挤占信号通道或割裂铜皮，并将其同步列入 §3.4 反例黑名单第 5 条。
+
+## [v0.4.4] - 2026-12-11
+
+### 新增与结构化升级
+- **新增机械结构、板边禁布、热隔离与可测试性细则（`SKILL.md` §3.6，PR #20）**：补齐定位孔与金属支架净空（区分隔离孔与接地孔）、板边禁布与 V-Cut 拼板 MLCC 应力避让、热敏感器件远离发热源及散热过孔阵列，以及 SWD/UART 调试口丝印标注与关键电源测试点（DFT）规范。
+- **新增 Phase 0 前置防呆、四阶段强制退出门禁（Exit Gate）与 4 类高频模块速查表（`SKILL.md` §3.7，PR #20）**：
+  - 统一 `GND`/`PGND`/`AGND`/`DGND`、`VIN`/`SW`/`VOUT`/`FB` 与差分对 `*_P`/`*_N` 命名约定，先锁定结构件坐标再进入布局。
+  - 为 Phase 1–4 增设硬性退出门禁核对表，防止 AI 跳步或忽略关键约束。
+  - 汇总 Buck/Boost DC-DC、LDO、MCU+晶振+退耦、USB/CAN+ESD 四类高频模块的摆放顺序、铺铜铁律与高频禁止项速查表。
+
+## [v0.4.3] - 2026-12-11
+
+### 新增与补齐
+- **新增电气完整性与可制造性（DFM/DFA）细则（`SKILL.md` §3.5，PR #18）**：补齐 6 项量产级工程细则：
+  - 开尔文四线采样（`ISEN+` / `ISEN-` 焊盘内侧对称独立引出、紧耦合避开功率路径）。
+  - 接口 ESD / TVS 防护串联顺序（接口 → TVS → 后续电路，禁止残桩分支，地脚就近打孔）。
+  - 射频天线全层净空（所有层禁铺铜/走线/放件）与功率电感下方敏感线禁布区。
+  - 退耦电容流向与分级摆放（Via → Cap → Pin，小容值最贴近芯片引脚、大容值居外）。
+  - 1 oz 铜厚载流线宽基线（0.5 A～5 A 外层/内层及大电流铺铜）与阵列过孔量化换算（`⌈I / 0.5 A⌉`）。
+  - DFM/DFA 贴片良率约束（禁止非盘中孔、常规地焊盘十字花 vs 功率大焊盘全连接、丝印禁压焊盘且统一 0°/90° 朝向）。
+- **同步扩展机器可读判据（`rules/lceda-rules.yaml` 升级至 `0.4.3`，PR #19）**：新增 `RT-34`（悬空死端线头）、`PW-09`（0.5 A/孔单孔载流上限）、`PW-10`（DC-DC `SW` 铺铜 `≤100 mm²`）、`DFM-01`（禁止非盘中孔）、`DFM-02`（丝印禁压焊盘）、`EI-01`（天线全层净空）与 `EI-02`（退耦电容 Via → Cap → Pin）共 7 条结构化判据（总计 19 条），本地 14 项单元测试全部通过。
+
+## [v0.4.2] - 2026-12-11
+
+### 新增与细化
+- **强化 DC-DC 必铺铜铁律（`SKILL.md` §3.3，PR #17）**：明确 DC-DC 功率回路中需要铺铜的区域（`VIN`、`SW` 短粗铜皮且 `≤100 mm²`、`VOUT`、`PGND/GND` 功率地回流与散热区）必须铺铜并配合阵列过孔，严禁用细走线替代；`FB` 反馈线远离电感与 `SW` 铜区从输出电容后端取样。
+- **规范文档标题清理**：清理 `rules/LCEDA-RULES.md` 第 13 节标题中的括号备注。
+
+## [v0.4.1] - 2026-12-11
+
+### 新增与强化
+- **新增实拍反例黑名单（`SKILL.md` §3.4，PR #16）**：基于真实 AI 布线截图中发现的 4 类典型缺陷，明确禁止「悬空死端线头（Dangling Stub）」、「同焊盘到同过孔冗余双线」、「相邻同网焊盘用 V/Y/X 型斜线硬拼」以及「未清理死端前盲目加泪滴」。
+- **新增高优先级布局、同网邻接与地孔铁律（`SKILL.md` §3.3，PR #16）**：
+  - DC-DC / LDO 电源芯片强制先学官方手册与布局案例再摆放，严禁随意摆放。
+  - 晶振与高速差分对（USB / CAN / MIPI 等）列为最高优先级布局与布线对象。
+  - 相邻同网焊盘优先采用规整铺铜直连；非地同网器件在不影响性能前提下靠近面对面摆放以减少绕线交叉。
+  - PGND / AGND / GND / DGND 地网络不绕远线，直接在焊盘旁就近打地孔，大焊盘先铺铜再打阵列过孔保证导流能力。
+
+## [v0.4.0] - 2026-12-11
+
+### 新增与升级
+- **4 层 / 6 层板叠层与分地铺铜规范（`SKILL.md` §3.1，PR #15）**：
+  - 明确 4 层板「顶/底层走信号 + 双内层走地（GND/PGND/AGND）与电源 + 大电流顶底层铺铜阻焊开窗 + 表层铺地」范式。
+  - 明确 6 层板两种叠层策略：含 AGND/PGND/GND 三地时采用「顶/底 + 1 内层走信号、AGND 单独占一层、PGND 与 GND 共层单点接地、另一内层走电源」；常规场景采用「顶/底 + 2 内层走信号 + 1 地层 + 1 电源层」；大电流电源支持表层铺铜并在阻焊区开窗。
+- **5 条布线几何与美观铁律写入 `SKILL.md` §3.2（PR #15）**：将「横平竖直/45° 仅作转角过渡、禁止穿电容/阻容器件内部、禁止 T 型走线与碎线段、布局联动与视觉美观、量化自检归零门槛」固化为 Skill 强制协议。
+- **新增更新日志文档（`CHANGELOG.md`）**，并在 `README.md` 挂载直达入口。
+
+## [v0.3.2] - 2026-12-10
+
+### 新增与优化
+- **Skill 元数据与多宿主 1 分钟安装指南（PR #14）**：为 `SKILL.md` 增加标准 YAML Frontmatter，补充 Claude Code / Codex / OpenClaw / Google Antigravity / Trae 加载路径，并将本机实测踩出的无头画布激活与 PowerShell UTF-8 陷阱沉淀进 §5。
+- **双案例 PCB 3D / 2D 工程效果图展示（PR #10 ~ #13）**：在 `README.md` 顶部以等宽三列展示 Case 1（6 层 `FOC_LL v1.0`）与 Case 2（4 层 `AI HEAD v1.1`）的 3D 顶层、3D 底层与 2D 铺铜视图，并新增 `.gitignore`。
+
+## [v0.3.1] - 2026-12-10
+
+### 新增与修复
+- **Case 2 官方 `lceda-pro 4.1.128` CLI 闭环实测通过（PR #9）**：归档 `benchmarks/logs/cli_case2_drc.json`（4 层平衡小车控制板完成全部 6 块覆铜重建 `repourOk: 6` + 严格 DRC `passed: true`，耗时 `14979 ms`）。
+- **修复并升级 `tools/cli_bridge.py`（PR #9）**：
+  - 修复 Windows PowerShell 5.1 下中文路径（GBK）与 Node 内核输出（UTF-8）编码冲突，强制 `[Console]::OutputEncoding` 为 UTF-8 并改用 `bytes` 安全解码。
+  - 修复无头模式打开工程后未激活 PCB 画布导致的「指定的主题消息在对应的画布内没有相关订阅」，自动轮询 `getCurrentProjectInfo()` 并调用 `openDocument(pcbUuid)`。
+  - 增加 `.eprj3` 文件存在性校验与 `argparse` 命令行入口（`--doctor` / `--drc` / `--doc-search` / `--output`）。
+  - 自动化单元测试扩充至 **14 项全部通过**，并在 `README.md` 挂载 GitHub Actions 绿色 CI 徽章。
+- **明确官方 CLI 接入说明与分工（PR #8）**：在 `README.md` 清晰区分官方 CLI 电气/覆铜闭环与 Python 原生几何美学质检的互补职责。
+
+## [v0.3.0] - 2026-12-10
+
+### 新增与升级
+- **几何与美观规则升级（PR #6 ~ #7）**：
+  - `rules/lceda-rules.yaml` 升级至 `v0.3.0`，激活 `RT-11B`（`>3.0 mm` 长距离 45° 斜拉线）与 `RT-33`（同层穿贴片器件中心 `≤0.35 mm`）两项自动检出判据。
+  - 升级 `tools/route_score.py` 并重跑 Case 1（`656,534.5`）与 Case 2（`366,842.19`）全量评分。
+  - 在 `README.md` 增加可直接复制的「发给 AI 的实战绘板提示词」（标准完整版 + 简短纠偏版）。
+  - 接入 `.github/workflows/ci.yml` 自动化单元测试流水线。
+
+## [v0.2.0] - 2026-12-10
+
+### 新增与验证
+- **三款真实 IC 官方 PDF 手册提取实测（PR #5）**：升级 `tools/extract_layout.py` 支持中英文 `LAYOUT GUIDE` / `布局指南` 及多行标注提取，归档 `MSY8089AAAC`（6 条，P.8）、`TI TPS54302`（10 条，P.21-22）与 `TI DRV8313`（无独立布局章正确触发 `blocked` 防编造），`ACCEPTANCE.md` 推进至 **7/8（87.5%，已达 ≥80% 验收门槛）**。
+
+## [v0.1.0] - 2026-12-10
+
+### 初始基础能力（PR #1 ~ #4）
+- 建立原生工程解析器 `tools/epru_reader.py`（校准 `RULE` 键名 `mm` 实存 `mil` 单位陷阱）、走线代价评分器 `tools/route_score.py`、DRC 去重聚类与连续 2 次未降熔断回滚 `tools/drc_triage.py`、Gerber 交付一致性闸门 `tools/gerber_gate.py` 与官方 CLI 桥接 `tools/cli_bridge.py`。
+- 归档 Case 1（6 层 `FOC_LL` 27,029 条记录 0 错误 + Gerber 100% 一致 + 本机 `lceda-pro 4.1.128` 严格 DRC `passed: true` 6194 ms）、Case 2（4 层平衡小车 16,512 条记录 0 错误）与 Case 3（DRC 熔断回滚实测）。
