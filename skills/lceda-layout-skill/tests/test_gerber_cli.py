@@ -1,5 +1,6 @@
 """Exercise the public Gerber CLI, including its exit status."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -8,6 +9,7 @@ import zipfile
 from pathlib import Path
 
 CLI = Path(__file__).resolve().parents[1] / "tools" / "gerber_gate.py"
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
 
 class TestGerberCLI(unittest.TestCase):
     def run_gate(self, rows):
@@ -28,7 +30,7 @@ class TestGerberCLI(unittest.TestCase):
                     }))
             result = subprocess.run(
                 [sys.executable, str(CLI), "--board", str(board), "--gerber", str(gerber), "--output", str(report)],
-                capture_output=True, encoding="utf-8", timeout=10,
+                capture_output=True, encoding="utf-8", timeout=10, creationflags=_NO_WINDOW,
             )
             return result, json.loads(report.read_text(encoding="utf-8"))
 
@@ -83,7 +85,7 @@ class TestGerberCLI(unittest.TestCase):
                 )
             proc = subprocess.run(
                 [sys.executable, str(CLI), "--board", str(board), "--gerber", str(gerber), "--output", str(report), "--strict-dfm"],
-                capture_output=True, encoding="utf-8", timeout=15,
+                capture_output=True, encoding="utf-8", timeout=15, creationflags=_NO_WINDOW,
             )
             rep = json.loads(report.read_text(encoding="utf-8"))
             self.assertEqual(proc.returncode, 1)
@@ -118,7 +120,7 @@ class TestGerberCLI(unittest.TestCase):
                 zf.writestr("Gerber_BoardOutlineLayer.GKO", "%FSLAX45Y45*%\n%MOMM*%\nX0Y0D02*\nX2000000Y2000000D01*\n")
                 zf.writestr("Gerber_TopLayer.GTL", "G04 test*\n")
                 zf.writestr("Gerber_TopPasteMaskLayer.GTP", "%FSLAX45Y45*%\n%MOMM*%\n%ADD10R,0.25X3.40*%\nD10*\nX1200000Y1000000D03*\nM02*\n")
-            p_bad = subprocess.run([sys.executable, str(CLI), "--board", str(board), "--gerber", str(bad_zip), "--output", str(rep_bad), "--strict-dfm"], capture_output=True, encoding="utf-8", timeout=15)
+            p_bad = subprocess.run([sys.executable, str(CLI), "--board", str(board), "--gerber", str(bad_zip), "--output", str(rep_bad), "--strict-dfm"], capture_output=True, encoding="utf-8", timeout=15, creationflags=_NO_WINDOW)
             r_bad = json.loads(rep_bad.read_text(encoding="utf-8"))
             self.assertEqual(p_bad.returncode, 1)
             self.assertEqual(r_bad["checks"]["cam_dfm"]["ep_solid_paste_warning_count"], 1)
@@ -131,7 +133,7 @@ class TestGerberCLI(unittest.TestCase):
                     "Gerber_TopPasteMaskLayer.GTP",
                     "%FSLAX45Y45*%\n%MOMM*%\n%ADD10R,0.25X1.00*%\nD10*\nX1200000Y880000D03*\nX1200000Y1000000D03*\nX1200000Y1120000D03*\nM02*\n",
                 )
-            p_good = subprocess.run([sys.executable, str(CLI), "--board", str(board), "--gerber", str(good_zip), "--output", str(rep_good), "--strict-dfm"], capture_output=True, encoding="utf-8", timeout=15)
+            p_good = subprocess.run([sys.executable, str(CLI), "--board", str(board), "--gerber", str(good_zip), "--output", str(rep_good), "--strict-dfm"], capture_output=True, encoding="utf-8", timeout=15, creationflags=_NO_WINDOW)
             r_good = json.loads(rep_good.read_text(encoding="utf-8"))
             self.assertEqual(p_good.returncode, 0, p_good.stderr)
             self.assertTrue(r_good["passed"])

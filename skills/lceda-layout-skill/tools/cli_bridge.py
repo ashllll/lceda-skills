@@ -10,8 +10,8 @@
 - 代码执行：``invoke --session <id> --code-file <path>``（规避 Windows 32 KB 命令行限制）。
 - 铺铜重建：``await eda.pcb_PrimitivePour.rebuildAllCopperRegions()``。
 - PCB DRC：``await eda.pcb_Drc.check(true, false, false)`` 与 ``await eda.pcb_Drc.checkDetailed()``。
-- Windows PowerShell 陷阱：必须先设置 ``[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)``
-  并通过 ``| Out-String`` 捕获 UTF-8 stdout，同时以二进制 bytes 解码避免 GBK/UTF-8 编码冲突；
+- Windows 进程调用：直接以 argv 列表启动 ``lceda-pro`` 并附加 ``CREATE_NO_WINDOW``，
+  避免 PowerShell 字符串插值注入、JSON 特殊字符被转义破坏及控制台闪烁；
   ``open --path`` 仅支持 ``.eprj / .eprj2 / .eprj3 / .elib``（不含 ``.epro2``）。
 """
 
@@ -87,24 +87,37 @@ try {{
 }} catch (e) {{
   repourErr = String(e && e.message ? e.message : e);
 }}
-let ratlineTotal = 0;
+let ratlineTotal = -1;
+let ratlineErr = null;
 try {{
   if (eda.pcb_Document && eda.pcb_Document.startCalculatingRatline) {{
     await eda.pcb_Document.startCalculatingRatline();
     await new Promise(r => setTimeout(r, 600));
   }}
-  const rl = (eda.pcb_Document && eda.pcb_Document.getRatlines) ? await eda.pcb_Document.getRatlines() : [];
-  ratlineTotal = (rl && typeof rl.total === "number") ? rl.total : (Array.isArray(rl) ? rl.length : 0);
-}} catch (_) {{}}
+  if (eda.pcb_Document && eda.pcb_Document.getRatlines) {{
+    const rl = await eda.pcb_Document.getRatlines();
+    if (rl && typeof rl.total === "number") {{
+      ratlineTotal = rl.total;
+    }} else if (Array.isArray(rl)) {{
+      ratlineTotal = rl.length;
+    }} else {{
+      ratlineErr = "unexpected getRatlines() response";
+    }}
+  }} else {{
+    ratlineErr = "eda.pcb_Document.getRatlines unavailable";
+  }}
+}} catch (e) {{
+  ratlineErr = String(e && e.message ? e.message : e);
+}}
 const drcStrict = await eda.pcb_Drc.check(true, true, true);
 const strictZero = (drcStrict === true) || (Array.isArray(drcStrict) && drcStrict.length === 0);
 const detailObj = await eda.pcb_Drc.checkDetailed({{ includeGroups: true }});
 const detailCount = (detailObj && typeof detailObj.totalCount === "number")
   ? detailObj.totalCount
   : (detailObj && Array.isArray(detailObj.violations) ? detailObj.violations.length : 0);
-const passed = Boolean(strictZero && detailCount === 0 && ratlineTotal === 0);
-const detail = passed ? null : {{ ratlineTotal, drcStrictCount: Array.isArray(drcStrict) ? drcStrict.length : drcStrict, detailCount, violations: detailObj ? detailObj.violations : null }};
-return {{ projectUuid: p ? p.uuid : null, pcbUuid, tabId, repourOk, repourErr, ratlineTotal, detailCount, passed, detail }};
+const passed = Boolean(strictZero && detailCount === 0 && ratlineTotal === 0 && ratlineErr === null);
+const detail = passed ? null : {{ ratlineTotal, ratlineError: ratlineErr, drcStrictCount: Array.isArray(drcStrict) ? drcStrict.length : drcStrict, detailCount, violations: detailObj ? detailObj.violations : null }};
+return {{ projectUuid: p ? p.uuid : null, pcbUuid, tabId, repourOk, repourErr, ratlineTotal, ratlineError: ratlineErr, detailCount, passed, detail }};
 """.strip()
 
 
@@ -169,21 +182,19 @@ return {{ projectUuid: p ? p.uuid : null, pcbUuid, openedTabs }};
 
 
 def _run_lceda_cmd(cli_path: Path, cli_args: List[str], timeout_sec: int = 120) -> Dict[str, Any]:
-    """跨平台调用 lceda-pro CLI；Windows 下强制 PowerShell UTF-8 输出并用 bytes 安全解码。"""
-    cli_str = str(cli_path)
-    if os.name == "nt":
-        quoted_args = " ".join(f'"{a}"' if (" " in a or "{" in a or ";" in a) else a for a in cli_args)
-        ps_cmd = (
-            f'[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); '
-            f'& "{cli_str}" {quoted_args} | Out-String'
-        )
-        cmd = ["powershell", "-NoProfile", "-Command", ps_cmd]
-    else:
-        cmd = [cli_str, *cli_args]
-
-    proc = subprocess.run(cmd, capture_output=True, timeout=timeout_sec)
-    stdout = proc.stdout.decode("utf-8", errors="replace").strip()
-    stderr = proc.stderr.decode("utf-8", errors="replace").strip()
+    """跨平台直接以 argv 列表调用 lceda-pro CLI，消除 PowerShell 注入并在 Windows 下隐藏控制台窗口。"""
+    cmd = [str(cli_path), *cli_args]
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        timeout=timeout_sec,
+        encoding="utf-8",
+        errors="replace",
+        creationflags=creationflags,
+    )
+    stdout = (proc.stdout or "").strip()
+    stderr = (proc.stderr or "").strip()
     parsed: Any = None
     if stdout:
         try:
@@ -385,7 +396,8 @@ def main() -> None:
         value = native.get("value") or {}
         repour = value.get("repourOk")
         verified = bool(res.get("ok") and native.get("ok") and value.get("passed") is True
-                        and value.get("repourErr") is None and repour is not None and repour is not False)
+                        and value.get("repourErr") is None and value.get("ratlineError") is None
+                        and repour is not None and repour is not False)
         res["transport_ok"] = bool(res.get("ok"))
         res["ok"] = verified
         res["verified"] = verified
