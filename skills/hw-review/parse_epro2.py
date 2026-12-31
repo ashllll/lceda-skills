@@ -213,8 +213,8 @@ def extract_nets(records: Dict[str, List[Dict[str, Any]]]):
                 arr = json.loads(raw_id)
                 if isinstance(arr, list) and len(arr) >= 2:
                     net_name = str(arr[1])
-            except Exception:
-                pass
+            except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                print(f"[warn] parse_epro2: skipping malformed NET id {raw_id!r}: {exc}", file=sys.stderr)
         if net_name:
             nets[f"{rec.get('doc_id', '')}:{raw_id}"] = {
                 "name": net_name,

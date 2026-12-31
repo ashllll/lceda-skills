@@ -214,8 +214,9 @@ class FocLink:
                 except Exception:
                     prod = "G474 Dual FOC"
                 results.append((dev.idVendor, dev.idProduct, f"{prod} ({dev.idVendor:04X}:{dev.idProduct:04X})"))
-        except Exception:
-            pass
+        except (ImportError, OSError, RuntimeError, ValueError) as exc:
+            import logging
+            logging.getLogger(__name__).debug("USB device scan unavailable: %s", exc)
         return results
 
     def connect(self, vid: int = DEFAULT_VID, pid: int = DEFAULT_PID) -> Tuple[bool, str]:
@@ -283,8 +284,9 @@ class FocLink:
 
                 usb.util.release_interface(self._dev, 0)
                 usb.util.dispose_resources(self._dev)
-            except Exception:
-                pass
+            except (ImportError, OSError, RuntimeError, ValueError) as exc:
+                import logging
+                logging.getLogger(__name__).debug("USB device release failed: %s", exc)
             self._dev = None
         self.connected = False
         self.demo_mode = False

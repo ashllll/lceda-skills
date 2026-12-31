@@ -288,8 +288,11 @@ def parse_epru(input_path: Path) -> Dict[str, Any]:
                 arr = json.loads(header.get("id", ""))
                 if isinstance(arr, list) and len(arr) >= 3:
                     pad_net_map[(str(arr[1]), str(arr[2]))] = str(body.get("padNet", "") or "")
-            except Exception:
-                pass
+            except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                parse_warnings = locals().get("_pad_net_parse_warnings", 0) + 1
+                _pad_net_parse_warnings = parse_warnings
+                import sys as _sys
+                print(f"[warn] epru_reader: skipping malformed PAD_NET header ({parse_warnings}): {exc}", file=_sys.stderr)
 
     layers: Dict[int, Dict[str, Any]] = {}
     components: List[Dict[str, Any]] = []
